@@ -381,8 +381,12 @@ public static partial class CafeGrowthBuilder
         tile.gameObject.SetActive(false);
 
         var footer = Text(Rect("Footer", card, V(0, 1), V(0, 1), V(0, 1), V(0, 0), V(inner, 22)),
-            "Exactly this = Perfect  ·  any burger still sells", Medium, 15f, UITokens.Colors.InkMuted, TextAlignmentOptions.MidlineLeft);
+            "Exactly this = Perfect  ·  any burger still sells", Medium, 19f, UITokens.Colors.InkMuted, TextAlignmentOptions.MidlineLeft);
         footer.textWrappingMode = TextWrappingModes.NoWrap;
+        // 15 could not be read at a phone's size (playtest, 2026-12-07): as big as fits, down to 15 for a longer line.
+        footer.enableAutoSizing = true;
+        footer.fontSizeMin = 15f;
+        footer.fontSizeMax = 19f;
         footer.gameObject.AddComponent<LayoutElement>().preferredHeight = 22f;
 
         var ui = card.gameObject.AddComponent<UIOrderCard>();

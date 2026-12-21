@@ -62,6 +62,7 @@ public static class BurgerBook
         if (string.IsNullOrEmpty(name) || Array.IndexOf(All, name) < 0 || !Found.Add(name)) return;
         GamePlatform.SetString(Key, string.Join(",", Found));
         CafeProgress.AddCoins(NewEntryTip);
+        EventManager.OnScoreUpdate.Invoke();   // the wallet counts it in now (it used to wait for the next order)
         GoogleAnalytics.Event("book_entry", "name", name, "count", Count);
         Discovered?.Invoke(name, Count);
     }

@@ -33,7 +33,9 @@ public class UIGrandGoal : MonoBehaviour
         bool visible = GrandGoal.Teased && CafeProgress.Taught && !Tutorial.Running;
         float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
         group.alpha = Mathf.MoveTowards(group.alpha, visible ? 1f : 0f, dt / UITokens.Motion.Slow);
-        group.blocksRaycasts = visible;   // for the pointer-over (nothing to tap under it)
+        // Taps go through to the kitchen under it (user, 2026-12-07: "I can't tap the lettuce because of the Grill House
+        // card"); the pointer-over that makes it solid is read off the pointer's position (UIFrostedCard).
+        group.blocksRaycasts = false;
         if (!visible && group.alpha <= 0f) return;
 
         int coins = CafeProgress.Coins;

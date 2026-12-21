@@ -5,6 +5,7 @@ using UnityEngine;
 public class Oven : CookingBase
 {
     Bun bun;
+    protected override float StageLength => bun != null ? bun.maxCookingTime : 0f;
 
     void Update()
     {

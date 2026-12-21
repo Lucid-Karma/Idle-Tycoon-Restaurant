@@ -343,7 +343,7 @@ public static partial class CafeGrowthBuilder
         var cozy = Group(root, "Upgrade Cozy");
         Place(Model(FurnFbx + "rug_oval_A.fbx", furniture), cozy, new Vector3(4.57f, 1.2f, 11.41f), 0f, 2.2f);
         Place(Model(FurnFbx + "rug_oval_B.fbx", furniture), cozy, new Vector3(17.68f, 1.2f, 24.32f), 90f, 2.2f);
-        Place(Model(FurnFbx + "lamp_standing.fbx", furniture), cozy, new Vector3(21.4f, 1.2f, 28.2f), 0f, 1.4f);
+        Place(Model(FurnFbx + "lamp_standing.fbx", furniture), cozy, CozyLamp, 0f, 1.4f);
         Place(Model(FurnFbx + "cactus_medium_B.fbx", furniture), cozy, new Vector3(21.5f, 1.2f, 20.6f), 30f, 1.6f);
         Place(Model(FurnFbx + "cactus_small_B.fbx", furniture), cozy, new Vector3(13.2f, 1.2f, 9.0f), 0f, 1.6f);
 
@@ -366,7 +366,7 @@ public static partial class CafeGrowthBuilder
         // (Baking with every upgrade in place left invisible obstacles and made the rugs raised walkable
         // platforms: the chef hovered over them and jittered next to the customers.)
         CarveTables(root);
-        Carve(root.Find("Upgrade Board/kitchentable_A"), round: false);
+        Carve(root.Find("Upgrade Board/kitchentable_A"), round: false, BoardHole);
         foreach (var name in new[] { "lamp_standing", "cactus_medium_B", "cactus_small_B" })
             Carve(root.Find("Upgrade Cozy/" + name), round: true);
         foreach (var name in new[] { "lamp_standing", "cactus_medium_A", "cactus_small_A" })
@@ -386,6 +386,11 @@ public static partial class CafeGrowthBuilder
     // and the customers headed past them stopped where the path ended and "sat" there, three on one spot (user,
     // 2026-10-15). Check new seating with every seat reachable from the door (customers' agent type), all bought.
     const float TableHole = 0.72f;
+
+    // The prep table stands a metre from the kitchen's edge: at its full 2 x 2 top (plus the chef's 0.5 radius) he
+    // kept half a metre off it and the strip in front of it looked blocked (user, 2026-11-29: "the player can't walk
+    // here"). 0.75 lets him come up to the table's edge.
+    const float BoardHole = 0.75f;
 
     static void CarveTables(Transform root)
     {
@@ -424,7 +429,7 @@ public static partial class CafeGrowthBuilder
         else
         {
             obstacle.shape = UnityEngine.AI.NavMeshObstacleShape.Box;
-            obstacle.size = size;
+            obstacle.size = new Vector3(size.x * fit, size.y, size.z * fit);
         }
     }
 
@@ -482,7 +487,10 @@ public static partial class CafeGrowthBuilder
     static readonly Vector3 TerracePair = new Vector3(-3.2f, 0f, 6.7f);    // table for two: top of the right column
     static readonly Vector3 TerraceCactus = new Vector3(14.2f, 1.2f, 8.6f);
     static readonly Vector3 TerraceSmallCactus = new Vector3(13.6f, 1.2f, 35.0f);
-    static readonly Vector3 TerraceLamp = new Vector3(19.0f, 1.2f, 35.2f);
+    // Just in front of the "beyzosh.com" picture frame on the back wall (x 17.3-20.9, z 34.2): at z 35.2 it stood right
+    // behind it (user, 2026-11-27). Other spots were tried and the user kept this one, near where it always was.
+    static readonly Vector3 TerraceLamp = new Vector3(19.0f, 1.2f, 33.0f);
+    static readonly Vector3 CozyLamp = new Vector3(21.4f, 1.2f, 28.2f);
 
     // Moves the terrace already in the scene to where the builder now puts it, without rebuilding the
     // upgrades (that rewrites the whole shop catalogue and its icons).
@@ -589,7 +597,11 @@ public static partial class CafeGrowthBuilder
             new() { id = "wizard", title = "Wizard Hat", blurb = "Magic not included", price = 90, level = 5, kind = UpgradeKind.Chef, isHat = true, show = new[] { Hat("Hat_Wizard") } },
             new() { id = "bear", title = "Bear Hood", blurb = "Rawr.", price = 120, level = 6, kind = UpgradeKind.Chef, isHat = true, show = new[] { Hat("Hat_Bear") } },
             new() { id = "terrace", title = "The Terrace", blurb = "+6 seats, +2 customers a shift", price = 180, level = 5, kind = UpgradeKind.Dining, show = new[] { G("Upgrade Terrace") }, extraCustomers = 2 },
-            new() { id = "waiter", title = "Waiter Cat", blurb = "Runs the burgers out to the tables", price = 140, level = 4, kind = UpgradeKind.Staff, show = new[] { G("Upgrade Waiter") } },
+            // Level 3 (inside tier 2) and $70; was tier 4 (level 6) and $140: too hard to get, and nothing said he was coming
+            // (user, 2026-12-03). A card at level 3 takes the player to the shop (ShiftFlow.ShopArrivalCard).
+            new() { id = "waiter", title = "Waiter Cat", blurb = "Runs the burgers out to the tables", price = 70, level = 2, atLevel = 3, kind = UpgradeKind.Staff, show = new[] { G("Upgrade Waiter") } },
+            // Biscuit (user, 2026-12-04): takes food off the heat before it burns (CafeRescuerBuilder, 9c).
+            new() { id = "rescuer", title = "Biscuit the Pup", blurb = "Saves food before it burns", price = 150, level = 4, kind = UpgradeKind.Staff, show = new[] { G("Upgrade Rescuer") } },
         };
 
         // Keep icons already rendered for these ids (step 4).
@@ -733,7 +745,10 @@ public static partial class CafeGrowthBuilder
     // One picture per upgrade, rendered from the very objects it puts in the kitchen, seen from the game's
     // camera angle, on a transparent background (same matting as the key art).
     [MenuItem("Tools/Chibi Cafe/4 Render Shop Icons")]
-    public static void RenderIcons()
+    public static void RenderIcons() => RenderIcons(null);
+
+    // Only one upgrade's picture (a new item), leaving the others as they are.
+    public static void RenderIcons(string only)
     {
         Directory.CreateDirectory(IconDir);
         var shop = Object.FindFirstObjectByType<CafeShop>();
@@ -743,6 +758,7 @@ public static partial class CafeGrowthBuilder
         for (int i = 0; i < list.arraySize; i++)
         {
             var upgrade = shop.Upgrades[i];
+            if (only != null && upgrade.id != only) continue;
             string path = IconDir + "shop_" + upgrade.id + ".png";
             var stage = new GameObject("__IconStage") { hideFlags = HideFlags.DontSave };
             try

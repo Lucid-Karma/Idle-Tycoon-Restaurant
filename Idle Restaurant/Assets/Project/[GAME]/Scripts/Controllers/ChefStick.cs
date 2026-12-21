@@ -26,6 +26,12 @@ public class ChefStick : MonoBehaviour
     // Where he should go: -1..1 on each axis, x to the right of the screen, y up it.
     public Vector2 Move { get; private set; }
 
+    // Two fingers on the screen move the camera instead (user, 2026-11-09: "on a phone, let us drag to see other parts
+    // of the kitchen"; one finger stays the joystick): how far they moved this frame, in pixels (CameraAB reads it).
+    // A touch that ever had a second finger with it is neither a tap nor steering.
+    public static Vector2 Pan { get; private set; }
+    private bool twoFingered;
+
     private PlayerFSM chef;
     private bool fingerDown, dragging, startedOnUI;
     private Vector2 origin, start;
@@ -50,6 +56,8 @@ public class ChefStick : MonoBehaviour
 
     private void Update()
     {
+        Pan = TwoFingers(out bool two);
+        if (two) twoFingered = true;
         Vector2 finger = Finger();
         Move = finger != Vector2.zero ? finger : Keys();
     }
@@ -63,6 +71,11 @@ public class ChefStick : MonoBehaviour
             return Vector2.zero;
         }
         if (pressed) lastTouchAt = Time.unscaledTime;
+        if (twoFingered)
+        {
+            if (!pressed) { twoFingered = false; fingerDown = false; }
+            return Vector2.zero;
+        }
 
         if (pressed && !fingerDown)
         {
@@ -106,6 +119,23 @@ public class ChefStick : MonoBehaviour
             if (hit.module is UnityEngine.UI.GraphicRaycaster raycaster && raycaster.GetComponent<Canvas>().renderMode != RenderMode.WorldSpace)
                 return true;
         return false;
+    }
+
+    // The two fingers' average move this frame; two = at least two fingers are down.
+    private static Vector2 TwoFingers(out bool two)
+    {
+        var sum = Vector2.zero;
+        int down = 0;
+#if ENABLE_INPUT_SYSTEM
+        var screen = Touchscreen.current;
+        if (screen != null)
+            foreach (var touch in screen.touches)
+                if (touch.press.isPressed) { down++; sum += touch.delta.ReadValue(); }
+#else
+        for (int i = 0; i < Input.touchCount; i++) { down++; sum += Input.GetTouch(i).deltaPosition; }
+#endif
+        two = down >= 2;
+        return two ? sum / down : Vector2.zero;
     }
 
     private bool ReadTouch(out bool pressed, out Vector2 position)

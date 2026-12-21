@@ -598,6 +598,8 @@ public class Waiter : MonoBehaviour
         done.transform.localPosition = Vector3.zero;
         done.transform.localRotation = Quaternion.identity;
         carriedScale = done.transform.localScale;
+        // Its own size in the world, like the burger: under his paws it took on his scale and grew (user, 2026-12-04).
+        done.transform.localScale = carriedScale * (size / Mathf.Max(0.0001f, done.transform.lossyScale.x));
         fries = done;
         SetJob(Job.Delivering);
         GoTo(friesFor.transform.position, false);

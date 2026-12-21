@@ -381,7 +381,9 @@ public static partial class CafeGrowthBuilder
         var carve = line.gameObject.AddComponent<UnityEngine.AI.NavMeshObstacle>();
         carve.shape = UnityEngine.AI.NavMeshObstacleShape.Box;
         carve.center = new Vector3(0f, 0.6f, 0f);
-        carve.size = new Vector3(LineSize.x, 2f, LineSize.z);
+        // A quarter metre in from the tables' edges: the carve grows by the chef's 0.5 m radius, and at the full size he
+        // kept well off the line, on the wood beside it too (user, 2026-12-03: "we still can't walk to the table's edge").
+        carve.size = new Vector3(LineSize.x - 0.5f, 2f, LineSize.z - 0.5f);
         carve.carving = true;
         carve.carveOnlyStationary = true;
         for (int slot = 1; slot <= 2; slot++)

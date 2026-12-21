@@ -119,7 +119,9 @@ public class NpcFsm : MonoBehaviour
     // Fries reached the customer who ordered them (the fries' first go ends with it: Tutorial). Static: named methods.
     public static event System.Action<NpcFsm> FriesServed;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetFriesEvent() => FriesServed = null;
+    private static void ResetFriesEvent() { FriesServed = null; Served = null; }
+    // A burger reached this customer's table and they are about to say what they think (CameraAB looks). Static: named methods.
+    public static event System.Action<NpcFsm> Served;
     public static readonly UnityEngine.Events.UnityEvent<NpcFsm> OnOrdered = new();
     // An order was rated (who, and how it went): a perfect one pops "PERFECT!" over them (UISplatPop).
     // Static: subscribe with named methods only.
@@ -178,25 +180,83 @@ public class NpcFsm : MonoBehaviour
         currentState.UpdateState(this);
     }
 
+    // Coming to sit, a customer walks round the chair like anyone would (user, 2026-12-04: "not through the chairs"):
+    // first to its side with the chair still cut out of the navmesh, then the chair opens for them and they step in.
+    // It used to open as soon as they set off, so they walked straight through its back. Where the way to its side is
+    // blocked (another customer in it, no path) they go straight in, as before.
+    private bool steppingIn;
+    private float sideSince, sideBest, steppedInAt, nextRepath;
+
     public void MoveNpc()
     {
         if(chair != null)
         {
             nextPos = chair.CalculateSitPos();
-            chair.Open(this, true);   // everyone else walks round the chair; this customer walks into it
-            Agent.SetDestination(nextPos);
             chair.IsEmpty = false;
+            if (BesideChair(out var side))
+            {
+                steppingIn = false;
+                sideSince = Time.time;
+                sideBest = float.PositiveInfinity;
+                Agent.SetDestination(side);
+            }
+            else StepIn();
         }
 
+    }
+
+    private void StepIn()
+    {
+        steppingIn = true;
+        steppedInAt = Time.time;
+        chair.Open(this, true);   // everyone else walks round the chair; this customer walks into it
+        Agent.SetDestination(nextPos);
+    }
+
+    // The walkable spot beside the chair (left, right or in front of the seat) nearest to this customer.
+    private bool BesideChair(out Vector3 best)
+    {
+        best = default;
+        var filter = new NavMeshQueryFilter { agentTypeID = Agent.agentTypeID, areaMask = Agent.areaMask };
+        var t = ((Component)chair).transform;
+        float nearest = float.PositiveInfinity;
+        foreach (var offset in new[] { t.right * 0.85f, -t.right * 0.85f, t.forward * 0.7f })
+        {
+            if (!NavMesh.SamplePosition(nextPos + offset, out var hit, 0.35f, filter)) continue;
+            float d = (hit.position - transform.position).sqrMagnitude;
+            if (d < nearest) { nearest = d; best = hit.position; }
+        }
+        return nearest < float.PositiveInfinity;
     }
 
     public void DoneWithPath()
     {
         if (!OnTheFloor()) return;
-        // While a new path is being computed remainingDistance can still hold the old (arrived) value.
-        if(!Agent.pathPending && Agent.remainingDistance <= Agent.stoppingDistance)
+        if (Agent.pathPending) return;
+        if (!steppingIn && chair != null)
+        {
+            // Beside the chair - or held up on the way (no way round, someone in the way): step in now.
+            float left = Agent.remainingDistance;
+            if (left + 0.05f < sideBest) { sideBest = left; sideSince = Time.time; }
+            if (left <= 0.35f || Agent.pathStatus != NavMeshPathStatus.PathComplete || Time.time - sideSince > 2f) StepIn();
+            return;
+        }
+        // At the seat (Seat slides them the last bit), not merely at the end of a path: the chair opens for them as they
+        // step in, and a path asked for before its hole in the navmesh had closed up stopped short beside it - they sat
+        // down there, next to their chair (user, 2026-12-08: "customers sometimes sit in the wrong places"). Short of it,
+        // they ask again; after 4 seconds they sit as before.
+        var off = nextPos - transform.position;
+        off.y = 0f;
+        bool there = off.sqrMagnitude <= 0.5f * 0.5f;
+        bool stopped = Agent.remainingDistance <= Agent.stoppingDistance || Agent.pathStatus != NavMeshPathStatus.PathComplete;
+        if (there && stopped || Time.time - steppedInAt > 4f)
         {
             executingNpcState = ExecutingNpcState.ORDER;
+        }
+        else if (stopped && Time.time >= nextRepath)
+        {
+            nextRepath = Time.time + 0.25f;
+            Agent.SetDestination(nextPos);
         }
     }
 
@@ -215,6 +275,7 @@ public class NpcFsm : MonoBehaviour
             Ticket = FreeTicket();
             Ordered = Orders.Pick();
             WantsFries = Orders.WantsFries();
+            Patience *= Orders.WorkScale(Ordered, WantsFries) * Customers.LearningGrace * QueueGrace();
             OnOrdered.Invoke(this);
             OnNpcSitChairDown.Invoke();
             executingNpcState = ExecutingNpcState.WAIT;
@@ -223,6 +284,18 @@ public class NpcFsm : MonoBehaviour
             var profile = Customers.Of(kind);
             if (profile.Hello != null) OnNpcSays.Invoke(profile.Hello, profile.HelloMood);
         }
+    }
+
+    // Sitting down behind others who are still waiting, they can see the chef has orders to make first: +20% for each
+    // one waiting ahead (at most three). A new player makes one burger at a time (~50-60 s each), so the third of an
+    // opening wave used to run out of patience waiting for the two burgers before theirs (user data and a slow-player
+    // bot, 2026-11-10).
+    private float QueueGrace()
+    {
+        int ahead = 0;
+        foreach (var npc in Active)
+            if (npc != this && npc.executingNpcState == ExecutingNpcState.WAIT) ahead++;
+        return 1f + 0.2f * Mathf.Min(ahead, 3);
     }
 
     public void Wait()
@@ -249,6 +322,7 @@ public class NpcFsm : MonoBehaviour
                 LastReview = BurgerReview.Of(_hamburger.Layers, Ordered);
                 (ServedLine, ServedMood) = Customers.React(kind, LastReview, ScoreManager.Speed01(servedAfter, Patience));
                 OnNpcServed.Invoke();
+                Served?.Invoke(this);
                 OnNpcEatStart.Invoke();
                 executingNpcState = ExecutingNpcState.EAT;
             }

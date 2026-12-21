@@ -69,8 +69,18 @@ public class ShiftFlow : MonoBehaviour
             Icon = ui.moneyIcon, Tint = UITokens.Colors.DarkTeal, Label = "Earned while away", Value = $"+${paid}", Earned = true,
         });
         ui.LastButton = "Collect";
+        // Aside in the corner like the level's cards, not in the middle of the kitchen (user, 2026-11-17); it moves on by
+        // itself unless "Double" is offered. The money is already in the wallet (Claim).
+        ui.Play(new List<UIBreakCard.Card> { card }, Collected, autoNext: true);
+    }
+
+    // The card's money reaches the wallet when it is collected ("Collect" or its countdown), so the wallet's coins burst
+    // where the player sees them (user, 2026-11-27: it played the moment the game opened, before anyone noticed, and the
+    // countdown then ended with nothing). It is saved before the card (Claim), so leaving early loses nothing.
+    private static void Collected()
+    {
         GameSfx.Play(GameSfx.Cue.Coin);
-        ui.Play(new List<UIBreakCard.Card> { card }, null, tapOutsideCloses: true);
+        EventManager.OnScoreUpdate.Invoke();
     }
 
     private static string Away(int minutes) =>
@@ -85,9 +95,13 @@ public class ShiftFlow : MonoBehaviour
 
     private IEnumerator NextShift()
     {
+        // The last orders' money still on the tables goes to the wallet now, so the wallet agrees with the level's card
+        // (it was counted at rating time all along; only the wallet's number waited for the pickup - user, 2026-11-17).
+        MoneyPiles.CollectAll();
         var ui = UIBreakCard.Instance;
         var days = DayGoals.Instance;
-        if (ui != null && days != null) ui.Play(Cards(days.Finish(), ui), null, autoNext: true);
+        // The goal bonus and the daily treat are saved now, and counted into the wallet as the cards are done.
+        if (ui != null && days != null) ui.Play(Cards(days.Finish(), ui), EventManager.OnScoreUpdate.Invoke, autoNext: true);
         else Summary();
         // The next level does not wait for the cards (user, 2026-11-05: players left after the first level): its
         // customers walk in behind them, and nobody's patience runs while they are up (NpcFsm.Wait).
@@ -128,6 +142,10 @@ public class ShiftFlow : MonoBehaviour
         // The long goal: introduced after the second shift, celebrated once when the wallet holds enough.
         if (GrandGoal.TeaseDue) { cards.Add(GrillTeaser(ui)); GrandGoal.MarkTeased(); }
         else if (GrandGoal.Teased && GrandGoal.Ready && !GrandGoal.Announced) { cards.Add(GrillReady(ui)); GrandGoal.MarkAnnounced(); }
+        // Mochi opens in the shop now: a card that takes the player there (user, 2026-12-03: "how would a player know?").
+        // Just before the road, since its button ends the set.
+        var arriving = ArrivesInShop();
+        if (arriving != null) cards.Add(ShopArrivalCard(arriving));
         // Last, the road: the levels played with their stars, the next one, and what waits further on.
         cards.Add(RoadCard());
         ui.LastButton = $"Play level {CafeProgress.LevelNumber}";
@@ -251,12 +269,36 @@ public class ShiftFlow : MonoBehaviour
             });
         }
         var shop = CafeShop.Instance != null
-            ? CafeShop.Instance.Upgrades.Where(u => u.level == level).OrderBy(u => u.price).ToList()
+            ? CafeShop.Instance.Upgrades.Where(u => u.level == level && u.atLevel == 0).OrderBy(u => u.price).ToList()
             : new List<Upgrade>();
         int room = Mathf.Max(0, MaxTiles - card.Tiles.Count);
         foreach (var upgrade in shop.Take(room))
             card.Tiles.Add(new UIBreakCard.Tile { Icon = upgrade.icon, Tint = Color.white, Name = upgrade.title, Sub = $"In the shop  ${upgrade.price}" });
         if (shop.Count > room) card.Footer = $"+{shop.Count - room} more in the shop";
+        // (an `atLevel` item, Mochi, has a card of its own at its level: ShopArrivalCard)
+        return card;
+    }
+
+    // The shop item that opens at this very level by its own `atLevel` (not with a tier), unless it is owned or was
+    // open before (an older save's tier).
+    private static Upgrade ArrivesInShop() => CafeShop.Instance == null ? null : CafeShop.Instance.Upgrades.FirstOrDefault(u =>
+        u.atLevel == CafeProgress.LevelNumber && !CafeProgress.Owns(u.id) && CafeProgress.LegacyTier <= u.level);
+
+    // "NEW FRIEND / Mochi wants to help!" with a button to the shop.
+    private static UIBreakCard.Card ShopArrivalCard(Upgrade upgrade)
+    {
+        var card = new UIBreakCard.Card
+        {
+            Kicker = $"NEW FRIEND  ·  LEVEL {CafeProgress.LevelNumber}",
+            Title = "Mochi wants to help!",
+            Footer = "Put a burger on a plate - Mochi runs it to the table.",
+            Action = "Go to shop",
+            OnAction = () => { var shop = FindFirstObjectByType<UIShop>(FindObjectsInactive.Include); if (shop != null) shop.Open(); },
+        };
+        card.Tiles.Add(new UIBreakCard.Tile
+        {
+            Icon = upgrade.icon, Tint = Color.white, Name = upgrade.title, Sub = $"In the shop  ${upgrade.price}", Highlight = true,
+        });
         return card;
     }
 

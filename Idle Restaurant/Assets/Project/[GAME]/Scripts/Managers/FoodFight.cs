@@ -206,6 +206,32 @@ public class FoodFight : MonoBehaviour
     // His answer: three tomatoes in quick succession at whoever threw it, and a line from them.
     public void MochiThrowsBack(Waiter mochi, NpcFsm npc) => StartCoroutine(Retaliate(mochi, npc));
 
+    // Biscuit (Rescuer) throws something burnt at a customer who throws, or is about to throw, at the chef: it flies from
+    // his paws, splats on them (a charred brown burst) and goes back to its pool; they say so. Nothing else changes - it
+    // is the chef's revenge by proxy, not a snack (that would be NpcFsm.CatchThrown, and they would throw back).
+    private static readonly string[] HitByPupLines = { "Bad doggy!", "HEY! Charcoal?!", "Woof yourself!", "My hair!" };
+    public void PupThrows(EdibleBase food, Vector3 from, NpcFsm npc)
+    {
+        if (food == null) return;
+        var body = food.transform;
+        body.SetParent(null, true);
+        body.position = from;
+        var col = food.GetComponent<Collider>();
+        if (col != null) col.enabled = false;
+        GameSfx.Play(GameSfx.Cue.ChefThrow);
+        var target = npc != null ? npc.transform.position + Vector3.up * 1.6f : from;
+        StartCoroutine(Fly(body, () => npc != null && npc.isActiveAndEnabled ? npc.transform.position + Vector3.up * 1.6f : target,
+            customerThrowSeconds * 0.8f, () =>
+            {
+                Splash(body.position, new Color(0.3f, 0.2f, 0.17f), 16);
+                GameSfx.Play(GameSfx.Cue.Splat);
+                if (npc != null && npc.isActiveAndEnabled)
+                    npc.OnNpcSays.Invoke(HitByPupLines[UnityEngine.Random.Range(0, HitByPupLines.Length)], Mood.Shocked);
+                if (col != null) col.enabled = true;
+                food.gameObject.SetActive(false);   // back to its pool
+            }, arcHeight * 0.7f));
+    }
+
     private IEnumerator Retaliate(Waiter mochi, NpcFsm npc)
     {
         yield return new WaitForSeconds(0.45f);

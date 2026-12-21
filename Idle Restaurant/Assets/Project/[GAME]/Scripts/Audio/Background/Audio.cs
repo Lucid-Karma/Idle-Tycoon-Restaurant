@@ -26,7 +26,7 @@ public class Audio : MonoBehaviour
     [SerializeField] private string streamedClip = "music_loop.m4a";   // in Assets/StreamingAssets
     private AudioSource background;
     private bool wanted;
-    private const float MusicVolume = 0.16f;   // (0.22 felt loud: user, 2026-11-04)
+    private const float MusicVolume = 0.12f;   // (0.22 felt loud: user, 2026-11-04; 0.16 hid the footsteps and the wind: 2026-11-29)
     private string loaded;   // the file the music is from (or being fetched)
 #if UNITY_EDITOR
     private const string EditorMusic = "Assets/Audio/A-Symphony-of-Disarray_GameMusicPack/01 Loops/0110_A-Symphony-of-Disarray_Loop-1_114bpm4-4_L24M.wav";
@@ -132,7 +132,7 @@ public class Audio : MonoBehaviour
         clip.name = "music";
         var old = background.clip;
         bool playing = background.isPlaying;
-        float at = playing && old != null && old.length > 0f ? background.time : 0f;
+        float at = playing && old != null && old.loadState == AudioDataLoadState.Loaded && old.length > 0f ? background.time : 0f;
         background.clip = clip;
         if (old != null && old != clip) Destroy(old);
         if (wanted && IsMusicOn)

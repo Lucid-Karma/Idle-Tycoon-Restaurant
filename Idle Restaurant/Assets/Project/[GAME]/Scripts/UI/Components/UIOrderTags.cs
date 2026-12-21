@@ -86,7 +86,7 @@ public class UIOrderTags : MonoBehaviour
         want.Clear();
 
         // (Nothing during the opening titles: the camera is somewhere else.)
-        if (!LessonIntro.Playing) Collect(size);
+        if (!LessonIntro.Playing) { Collect(size); CollectSpeech(); }
         Spread(edgeSize);
 
         // Hand the badges out (a pooled badge per object), hide the rest.
@@ -111,6 +111,122 @@ public class UIOrderTags : MonoBehaviour
             badge.Patience(pair.Value.waited);
             badge.Place(pair.Value.screen, root);
             badge.Show(!OverSpeech(pair.Key, pair.Value.screen, size));
+        }
+        Speeches();
+    }
+
+    // What customers out of the picture say (user, 2026-12-04: "show it where their number badge is; a number or its
+    // colour can tell the player who said what"): their words in a pill beside their badge at the screen's edge, with
+    // their mood face, the badge popping as they start. Also while they eat or get up to leave: they keep their badge
+    // at the edge for as long as they speak.
+    private readonly Dictionary<NpcFsm, UICustomerReaction> edgeTalk = new();
+    private readonly Dictionary<NpcFsm, Speech> speeches = new();
+    private readonly List<Speech> speechPool = new();
+    private readonly List<NpcFsm> quiet = new();
+
+    private void CollectSpeech()
+    {
+        edgeTalk.Clear();
+        foreach (var talk in UICustomerReaction.Speaking)
+        {
+            var npc = talk != null ? talk.Npc : null;
+            if (npc == null || npc.Ticket <= 0 || !npc.isActiveAndEnabled || talk.Surface == null) continue;
+            var (inside, toward) = AtEdge(cam.WorldToScreenPoint(talk.Surface.position), edgeSize);
+            if (toward == Vector2.zero) continue;   // on the screen: their own bubble says it
+            if (!want.ContainsKey(npc)) want[npc] = (npc.Ticket, inside, toward, -1f);
+            if (want[npc].toward != Vector2.zero) edgeTalk[npc] = talk;
+        }
+    }
+
+    private void Speeches()
+    {
+        quiet.Clear();
+        foreach (var pair in speeches) if (pair.Key == null || !edgeTalk.ContainsKey(pair.Key) || !shown.ContainsKey(pair.Key)) quiet.Add(pair.Key);
+        foreach (var npc in quiet) { speeches[npc].Hide(); speechPool.Add(speeches[npc]); speeches.Remove(npc); }
+        foreach (var pair in edgeTalk)
+        {
+            if (!shown.TryGetValue(pair.Key, out var badge)) continue;
+            if (!speeches.TryGetValue(pair.Key, out var speech))
+            {
+                speech = speechPool.Count > 0 ? speechPool[speechPool.Count - 1] : Speech.Make(root, font);
+                if (speechPool.Count > 0) speechPool.RemoveAt(speechPool.Count - 1);
+                speeches[pair.Key] = speech;
+                badge.Pop();
+            }
+            speech.Show(pair.Value, badge.Rect.anchoredPosition, edgeSize);
+        }
+    }
+
+    private sealed class Speech
+    {
+        private RectTransform rt, faceRt, textRt;
+        private Image face;
+        private TextMeshProUGUI text;
+        private CanvasGroup group;
+        private string said;
+
+        public static Speech Make(Transform parent, TMP_FontAsset font)
+        {
+            var s = new Speech();
+            var back = new GameObject("Edge Speech", typeof(RectTransform)).AddComponent<Image>();
+            back.transform.SetParent(parent, false);
+            back.sprite = UIShapes.Pill();
+            back.type = Image.Type.Sliced;
+            back.color = UITokens.Colors.WarmWhite;
+            back.raycastTarget = false;
+            s.rt = back.rectTransform;
+            s.rt.anchorMin = s.rt.anchorMax = new Vector2(0.5f, 0.5f);
+            s.group = back.gameObject.AddComponent<CanvasGroup>();
+            s.group.blocksRaycasts = false;
+            s.face = new GameObject("Face", typeof(RectTransform)).AddComponent<Image>();
+            s.face.transform.SetParent(back.transform, false);
+            s.face.preserveAspect = true;
+            s.face.raycastTarget = false;
+            s.faceRt = s.face.rectTransform;
+            s.faceRt.anchorMin = s.faceRt.anchorMax = new Vector2(0f, 0.5f);
+            s.text = new GameObject("Line", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+            s.text.transform.SetParent(back.transform, false);
+            if (font != null) s.text.font = font;
+            s.text.color = UITokens.Colors.Ink;
+            s.text.fontStyle = FontStyles.Bold;
+            s.text.alignment = TextAlignmentOptions.MidlineLeft;
+            s.text.textWrappingMode = TextWrappingModes.NoWrap;
+            s.text.raycastTarget = false;
+            s.textRt = s.text.rectTransform;
+            s.textRt.anchorMin = s.textRt.anchorMax = new Vector2(0f, 0.5f);
+            s.textRt.pivot = new Vector2(0f, 0.5f);
+            return s;
+        }
+
+        // Beside the badge, on the side toward the middle of the screen.
+        public void Show(UICustomerReaction talk, Vector2 badgeAt, float badgeSize)
+        {
+            rt.gameObject.SetActive(true);
+            float h = badgeSize * 0.72f;
+            text.fontSize = h * 0.44f;
+            if (talk.Line != said)
+            {
+                said = talk.Line;
+                text.text = said;
+                face.sprite = talk.FaceSprite;
+                face.color = talk.FaceTint;
+            }
+            float textWidth = text.GetPreferredValues(said).x;
+            float w = h * 0.3f + h * 0.8f + h * 0.2f + textWidth + h * 0.4f;
+            rt.sizeDelta = new Vector2(w, h);
+            faceRt.sizeDelta = Vector2.one * h * 0.8f;
+            faceRt.anchoredPosition = new Vector2(h * 0.3f + h * 0.4f, 0f);
+            textRt.sizeDelta = new Vector2(textWidth + 4f, h);
+            textRt.anchoredPosition = new Vector2(h * 1.3f, 0f);
+            float side = badgeAt.x <= 0f ? 1f : -1f;
+            rt.anchoredPosition = badgeAt + new Vector2(side * (badgeSize * 0.62f + w * 0.5f), 0f);
+            group.alpha = talk.Alpha;
+        }
+
+        public void Hide()
+        {
+            rt.gameObject.SetActive(false);
+            said = null;
         }
     }
 

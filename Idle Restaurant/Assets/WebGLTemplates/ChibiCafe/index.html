@@ -54,16 +54,25 @@
       (function () {
         var phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
         window.chibiMaxFps = phone ? 30 : 60;
+        // The frames allowed are counted against a running schedule (next += interval), not against the time since
+        // the last one: "at least 14.7 ms since the last frame" let only every other frame through on a 75 Hz or
+        // 144 Hz screen (37.5 / 48 fps; playtest report, 2026-12-07). And each vsync is decided once, for every loop
+        // that asks in it: with one shared "last", a second requestAnimationFrame loop (an ad SDK) never got a frame.
         var raf = window.requestAnimationFrame.bind(window);
-        var last = 0;
+        var next = 0, decidedAt = -1, allowed = false;
+        function allow(now) {
+          if (now !== decidedAt) {
+            decidedAt = now;
+            var interval = 1000 / window.chibiMaxFps;
+            allowed = now >= next - 1;
+            if (allowed) next = Math.max(next + interval, now);
+          }
+          return allowed;
+        }
         window.requestAnimationFrame = function (callback) {
           return raf(function tick(now) {
-            if (now - last >= 1000 / window.chibiMaxFps - 2) {
-              last = now;
-              callback(now);
-            } else {
-              raf(tick);
-            }
+            if (allow(now)) callback(now);
+            else raf(tick);
           });
         };
       })();
@@ -169,7 +178,10 @@
       // If you would like all file writes inside Unity Application.persistentDataPath
       // directory to automatically persist so that the contents are remembered when
       // the user revisits the site the next time, uncomment the following line:
-      // config.autoSyncPersistentDataPath = true;
+      // On (2026-12-07): the save (PlayerPrefs, in IndexedDB) is written out as soon as it changes. Off, it relied on
+      // the old manual JS_FileSystem_Sync (deprecated: a console warning on every save), and a playtest reloaded 1.5
+      // minutes after level 1 and found only the day's keys there - the coins, the book and the level were lost.
+      config.autoSyncPersistentDataPath = true;
       // This autosyncing is currently not the default behavior to avoid regressing
       // existing user projects that might rely on the earlier manual
       // JS_FileSystem_Sync() behavior, but in future Unity version, this will be

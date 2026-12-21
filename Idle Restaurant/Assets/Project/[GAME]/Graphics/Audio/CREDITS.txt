@@ -7,3 +7,15 @@ Sounds and music from outside the project - all CC0 (public domain), free for co
 - Resources/Sounds/Fryer/fryer_loop.wav
   "Frying bath #3" (s2507) by Joseph Sardin, BigSoundBank (bigsoundbank.com), CC0 - seconds 14-21, a seamless 6 s mono loop, 22 kHz.
   https://www.bigsoundbank.com/frying-bath-3-s2507.html  (downloaded 2026-10-28)
+
+- Resources/Sounds/Steps/tile_0..6.ogg
+  "Steps in wood floor" by mikeask (OpenGameArt), CC0 - the seven steps of "steps in wood floor.wav", each cut to its first 90 ms (the heel).
+  https://opengameart.org/node/83765  (downloaded 2026-11-29)
+
+- Resources/Sounds/Steps/wood_0..2.ogg
+  "Different steps on wood, stone, leaves, gravel and mud" by kdd (OpenGameArt), CC0 - wood01..03.ogg, low-passed (1.4 kHz), some low body added, softened attack, cut to 120 ms and matched in loudness to the kitchen steps.
+  https://opengameart.org/node/5701  (downloaded 2026-11-29)
+
+- Resources/Sounds/Wind/wind_loop.ogg
+  "wind whoosh loop" by SketchMan3 (OpenGameArt), CC0 - file "wind woosh loop.ogg", imported mono.
+  https://opengameart.org/content/wind-whoosh-loop  (downloaded 2026-11-29)

@@ -3,12 +3,13 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The chef's waiting taps (PlayerFSM.Queued): a thin teal ring round each thing (or customer) a tap is waiting for, flat
-// like a mark on the counter, with a small "x2" when the same thing waits more than once (the plate: everything onto
-// it, then "done!"). No numbers (user, 2026-10-30: "the queue's numbers and the customers' numbers look almost the
-// same - numbers scattered all over the scene; make it a professional design"): the customers' numbered badges
-// (UIOrderTags) are the only numbers in the kitchen, and the order of the taps is plain from the chef doing them.
-// On an overlay canvas, under the HUD. Made at runtime by the chef (PlayerFSM.Start).
+// The chef's waiting taps (PlayerFSM.Queued): a thin teal ring lying round each thing a tap is waiting for, with a small
+// "x2" when the same thing waits more than once (the plate: everything onto it, then "done!"). No numbers (user,
+// 2026-10-30): the customers' numbered badges (UIOrderTags) are the only numbers in the kitchen.
+// The ring lies IN the world, flat on whatever the thing stands on (counter, stove, the customer's spot on the table),
+// in perspective and behind what stands in front of it (user, 2026-11-09, screenshot: a flat screen ellipse floated
+// over a customer and the table edge - "not good"). Only the "x2" chip is on an overlay canvas, under the HUD.
+// Made at runtime by the chef (PlayerFSM.Start).
 public class UITapQueue : MonoBehaviour
 {
     private PlayerFSM chef;
@@ -16,8 +17,8 @@ public class UITapQueue : MonoBehaviour
 
     private sealed class Mark
     {
-        public RectTransform Root;
-        public Image Edge, Line;
+        public Transform Ring;
+        public SpriteRenderer Edge, Line;
         public RectTransform Chip;
         public TMP_Text Count;
         public Object Key;
@@ -25,28 +26,35 @@ public class UITapQueue : MonoBehaviour
     }
 
     private readonly List<Mark> marks = new();
-    private readonly List<(Object key, Rect box, int count)> wanted = new();
+    private readonly List<(Object key, Vector3 at, float size, int count)> wanted = new();
+    private Transform rings;
 
     public static void Create(PlayerFSM chef)
     {
         var go = new GameObject("Tap Queue", typeof(RectTransform));
         var canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = -2;   // over the world, under the order badges and the HUD
+        canvas.sortingOrder = -2;   // the chips: over the world, under the order badges and the HUD
         var queue = go.AddComponent<UITapQueue>();
         queue.chef = chef;
+        queue.rings = new GameObject("Tap Queue Rings").transform;   // world objects, not under the canvas
+    }
+
+    private void OnDestroy()
+    {
+        if (rings != null) Destroy(rings.gameObject);
     }
 
     private Mark Make()
     {
         var m = new Mark();
-        var go = new GameObject("Queued", typeof(RectTransform));
-        go.transform.SetParent(transform, false);
-        m.Root = (RectTransform)go.transform;
-        m.Edge = Ring(m.Root, "Edge", UITokens.WithAlpha(UITokens.Colors.WarmWhite, 0.9f), 1.12f);
-        m.Line = Ring(m.Root, "Line", UITokens.Colors.Teal, 1f);
+        m.Ring = new GameObject("Queued").transform;
+        m.Ring.SetParent(rings, false);
+        m.Ring.rotation = Quaternion.Euler(90f, 0f, 0f);   // lying flat, facing up
+        m.Edge = Ring(m.Ring, "Edge", UITokens.WithAlpha(UITokens.Colors.WarmWhite, 0.95f), 1.1f, 0);
+        m.Line = Ring(m.Ring, "Line", UITokens.Colors.Teal, 1f, 1);
         var chip = new GameObject("Count", typeof(RectTransform));
-        chip.transform.SetParent(m.Root, false);
+        chip.transform.SetParent(transform, false);
         m.Chip = (RectTransform)chip.transform;
         var face = chip.AddComponent<Image>();
         face.sprite = UIShapes.Pill();
@@ -64,22 +72,23 @@ public class UITapQueue : MonoBehaviour
         wr.anchorMax = Vector2.one;
         wr.offsetMin = wr.offsetMax = Vector2.zero;
         m.Count = words;
-        go.SetActive(false);
+        m.Ring.gameObject.SetActive(false);
+        chip.SetActive(false);
         marks.Add(m);
         return m;
     }
 
-    private static Image Ring(Transform parent, string name, Color color, float scale)
+    private static SpriteRenderer Ring(Transform parent, string name, Color color, float scale, int order)
     {
-        var image = new GameObject(name, typeof(RectTransform)).AddComponent<Image>();
-        image.transform.SetParent(parent, false);
-        image.sprite = UIShapes.Ring();
-        image.color = color;
-        image.raycastTarget = false;
-        var r = image.rectTransform;
-        r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
-        r.localScale = new Vector3(scale, scale, 1f);
-        return image;
+        var sprite = new GameObject(name).AddComponent<SpriteRenderer>();
+        sprite.transform.SetParent(parent, false);
+        sprite.transform.localScale = Vector3.one * scale;
+        sprite.sprite = UIShapes.Ring();
+        sprite.color = color;
+        sprite.sortingOrder = order;
+        sprite.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        sprite.receiveShadows = false;
+        return sprite;
     }
 
     private void LateUpdate()
@@ -95,41 +104,42 @@ public class UITapQueue : MonoBehaviour
                 Object key = queued[i].Customer != null ? queued[i].Customer : queued[i].Thing;
                 int at = -1;
                 for (int w = 0; w < wanted.Count; w++) if (wanted[w].key == key) { at = w; break; }
-                if (at >= 0) { wanted[at] = (key, wanted[at].box, wanted[at].count + 1); continue; }
-                if (Box(queued[i], out var box)) wanted.Add((key, box, 1));
+                if (at >= 0) { wanted[at] = (key, wanted[at].at, wanted[at].size, wanted[at].count + 1); continue; }
+                if (Spot(queued[i], out var where, out float size)) wanted.Add((key, where, size, 1));
             }
         }
 
         while (marks.Count < wanted.Count) Make();
-        float minSize = Screen.height * 0.07f, maxSize = Screen.height * 0.16f;
+        float unit = UIShapes.Ring().bounds.size.x;
         for (int i = 0; i < marks.Count; i++)
         {
             var m = marks[i];
             bool on = i < wanted.Count;
-            if (m.Root.gameObject.activeSelf != on) m.Root.gameObject.SetActive(on);
-            if (!on) { m.Key = null; continue; }
-            var (key, box, count) = wanted[i];
+            if (m.Ring.gameObject.activeSelf != on) m.Ring.gameObject.SetActive(on);
+            if (!on)
+            {
+                m.Key = null;
+                if (m.Chip.gameObject.activeSelf) m.Chip.gameObject.SetActive(false);
+                continue;
+            }
+            var (key, where, size, count) = wanted[i];
             if (m.Key != key) { m.Key = key; m.Born = Time.unscaledTime; }
-            // Flat, as if lying round the thing: as wide as it is on screen, a little more than half as tall.
-            float width = Mathf.Clamp(box.width * 1.15f, minSize, maxSize);
-            var size = new Vector2(width, width * 0.58f);
-            m.Root.position = box.center;
-            m.Edge.rectTransform.sizeDelta = m.Line.rectTransform.sizeDelta = size;
             // It settles in from a little bigger as it appears, then breathes very gently.
             float t = Mathf.Clamp01((Time.unscaledTime - m.Born) / 0.22f);
-            float s = Mathf.Lerp(1.25f, 1f, 1f - (1f - t) * (1f - t)) * (1f + 0.03f * Mathf.Sin((Time.unscaledTime - m.Born) * 4f));
-            m.Root.localScale = new Vector3(s, s, 1f);
-            var line = m.Line.color;
-            line.a = t;
-            m.Line.color = line;
-            m.Chip.gameObject.SetActive(count > 1);
-            if (count > 1)
+            float s = Mathf.Lerp(1.3f, 1f, 1f - (1f - t) * (1f - t)) * (1f + 0.04f * Mathf.Sin((Time.unscaledTime - m.Born) * 4f));
+            m.Ring.position = where;
+            m.Ring.localScale = Vector3.one * (size / unit * s);
+            var line = m.Line.color; line.a = t; m.Line.color = line;
+            var edge = m.Edge.color; edge.a = 0.95f * t; m.Edge.color = edge;
+            bool chip = count > 1;
+            if (m.Chip.gameObject.activeSelf != chip) m.Chip.gameObject.SetActive(chip);
+            if (chip)
             {
                 float h = Screen.height * 0.03f;
                 m.Count.text = "x" + count;
                 m.Count.fontSize = h * 0.72f;
                 m.Chip.sizeDelta = new Vector2(h * 1.7f, h);
-                m.Chip.anchoredPosition = new Vector2(size.x * 0.42f, size.y * 0.42f);
+                m.Chip.position = cam.WorldToScreenPoint(where + new Vector3(size * 0.4f, 0f, size * 0.25f));
             }
         }
     }
@@ -146,36 +156,32 @@ public class UITapQueue : MonoBehaviour
         return shapes;
     }
 
-    // The thing on screen (its renderers' box), or the customer's body.
-    private bool Box(PlayerFSM.QueuedTap tap, out Rect box)
+    // Where the ring lies and how wide: round the foot of the thing (on what it stands on), or round the customer's
+    // spot on their table (where the burger goes).
+    private bool Spot(PlayerFSM.QueuedTap tap, out Vector3 where, out float size)
     {
-        box = default;
-        Bounds b;
+        where = default;
+        size = 0f;
         if (tap.Customer != null)
         {
             if (!tap.Customer.isActiveAndEnabled) return false;
-            b = new Bounds(tap.Customer.transform.position + Vector3.up * 0.15f, new Vector3(0.9f, 0.3f, 0.9f));
+            var spot = tap.Customer.chair != null ? tap.Customer.chair.GetTableService() : null;
+            where = (spot != null ? spot.transform.position : tap.Customer.transform.position) + Vector3.up * 0.03f;
+            size = 0.85f;
+            return true;
         }
-        else if (tap.Thing != null)
+        if (tap.Thing == null) return false;
+        Bounds b;
+        var shapes = Shapes(tap.Thing);
+        if (shapes.Length > 0)
         {
-            var shapes = Shapes(tap.Thing);
-            if (shapes.Length > 0)
-            {
-                b = shapes[0].bounds;
-                foreach (var r in shapes) if (r != null && r is not ParticleSystemRenderer) b.Encapsulate(r.bounds);
-            }
-            else b = tap.Thing.bounds;
-            if (b.size.sqrMagnitude < 1e-6f || b.size.magnitude > 6f) b = new Bounds(tap.Point, Vector3.one * 0.5f);
+            b = shapes[0].bounds;
+            foreach (var r in shapes) if (r != null && r is not ParticleSystemRenderer) b.Encapsulate(r.bounds);
         }
-        else return false;
-        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-        for (int i = 0; i < 8; i++)
-        {
-            var p = cam.WorldToScreenPoint(new Vector3(i % 2 == 0 ? b.min.x : b.max.x, (i / 2) % 2 == 0 ? b.min.y : b.max.y, i < 4 ? b.min.z : b.max.z));
-            if (p.z < 0f) return false;
-            minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x); minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
-        }
-        box = Rect.MinMaxRect(minX, minY, maxX, maxY);
+        else b = tap.Thing.bounds;
+        if (b.size.sqrMagnitude < 1e-6f || b.size.magnitude > 6f) b = new Bounds(tap.Point, Vector3.one * 0.5f);
+        where = new Vector3(b.center.x, b.min.y + 0.03f, b.center.z);
+        size = Mathf.Clamp(Mathf.Max(b.size.x, b.size.z) * 1.25f, 0.6f, 2.2f);
         return true;
     }
 }

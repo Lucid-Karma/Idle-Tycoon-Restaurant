@@ -61,7 +61,8 @@ public class UIPressable : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
         if (interactable != lastInteractable)
         {
             lastInteractable = interactable;
-            if (group == null) group = gameObject.AddComponent<CanvasGroup>();
+            // One it may already have (the book button's own): adding a second logged a warning (playtest, 2026-12-07).
+            if (group == null && !TryGetComponent(out group)) group = gameObject.AddComponent<CanvasGroup>();
         }
         float alpha = interactable ? 1f : disabledAlpha;
         if (group != null && group.alpha != alpha) group.alpha = alpha;

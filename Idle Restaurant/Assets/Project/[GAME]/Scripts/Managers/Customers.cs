@@ -106,6 +106,10 @@ public static class Customers
     // customers' reactions could be more constructive"), customers coach instead of jeer: a flawed burger gets a tip for
     // next time ("Chop the tomato first!", BurgerReview.Coach), nobody throws a tomato back, and someone who runs out
     // of patience says they'll come back.
+    // New cooks get time to settle in: the first levels after the lesson are a little more patient, fading out by
+    // level 6 (1.2 at levels 1-2, then 1.15, 1.1, 1.05). The lesson itself freezes patience anyway.
+    public static float LearningGrace => 1f + 0.05f * Mathf.Clamp(6 - CafeProgress.LevelNumber, 0, 4);
+
     public static bool Gentle => Tutorial.Running || CafeProgress.LevelNumber <= 2;
 
     // Knights are too polite to throw tomatoes at the chef (and nobody throws one at a beginner).

@@ -71,11 +71,8 @@ public class UIToast : MonoBehaviour
         WeeklyTasks.Completed -= OnTaskDone;
     }
 
-    // "New in your burger book!  Moo Burger  7/22", queued behind the order's own toast.
-    private void OnBookEntry(string name, int count) =>
-        queued.Enqueue(new Message($"New in your burger book!   <color=#{Hex(UITokens.Colors.Berry)}>{name}</color>   "
-            + $"<color=#{Hex(UITokens.Colors.DarkTeal)}>{count}/{BurgerBook.All.Length}  +${BurgerBook.NewEntryTip}</color>",
-            starIcon, UITokens.Colors.DeepYellow, holdTime));
+    // A new name in the burger book has its own celebration now (UIBookStamp; user, 2026-12-07: "only a small toast").
+    private void OnBookEntry(string name, int count) { }
 
     // "Weekly task done!  Serve 30 burgers  +$40"
     private void OnTaskDone(WeeklyTasks.Task task) =>

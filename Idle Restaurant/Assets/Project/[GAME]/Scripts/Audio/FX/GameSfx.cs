@@ -71,6 +71,20 @@ public class GameSfx : MonoBehaviour
     private static readonly System.Collections.Generic.HashSet<UnityEngine.Object> bakers = new();
     private AudioSource bake;
 
+    // A soft wind outside on windy days and in storms (user, 2026-11-29: "a light wind sound for the right weather"):
+    // follows CafeWeather (never on themed days - it reports no wind then). A recording, CC0 (OpenGameArt, "wind
+    // whoosh loop" by SketchMan3, Resources/Sounds/Wind, see Graphics/Audio/CREDITS.txt).
+    private AudioSource wind;
+    // Measured in the browser (2026-11-29): music alone ~0.02 rms at the output; a sound needs well over that to be heard.
+    // A third of the first levels (0.3 / 0.22 / 0.12 drowned the music - user, 2026-11-29): noise reads louder than its rms.
+    private static float WindVolume => CafeWeather.Current switch
+    {
+        CafeWeather.Sky.Storm => 0.1f,
+        _ when CafeWeather.Windy => 0.07f,
+        CafeWeather.Sky.Rain or CafeWeather.Sky.Snow => 0.04f,
+        _ => 0f,
+    };
+
     // The fryer's crackle: a recording, CC0 (BigSoundBank, Graphics/Audio/CREDITS.txt). (A restaurant murmur that
     // grew with the seated customers was tried and taken out after the user heard it in a build, 2026-10-28.)
     private const float FryVolume = 0.2f;
@@ -95,11 +109,23 @@ public class GameSfx : MonoBehaviour
         }
         for (int i = 0; i < lastPlayed.Length; i++) lastPlayed[i] = float.NegativeInfinity;
         dishes = Resources.LoadAll<AudioClip>("Sounds/Plate");
+        var steps = Resources.LoadAll<AudioClip>("Sounds/Steps");
+        woodSteps = System.Array.FindAll(steps, c => c.name.StartsWith("wood"));
+        tileSteps = System.Array.FindAll(steps, c => c.name.StartsWith("tile"));
+        // These imports have "Preload Audio Data" off: on the web a clip nothing has loaded plays silent (no step was
+        // heard in the build, 2026-11-28; the sizzle had the same trap), so load them now.
+        foreach (var clip in steps) if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+        foreach (var clip in dishes) if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+        stepVoice = gameObject.AddComponent<AudioSource>();
+        stepVoice.playOnAwake = false;
+        stepVoice.spatialBlend = 0f;
+        stepVoice.outputAudioMixerGroup = first.outputAudioMixerGroup;
 
         friers.Clear();
         fry = Loop(Resources.Load<AudioClip>("Sounds/Fryer/fryer_loop"), first);
         bakers.Clear();
         bake = Loop(OvenHum(), first);
+        wind = Loop(Resources.Load<AudioClip>("Sounds/Wind/wind_loop"), first);
 
         sizzlers.Clear();
         if (sizzleLoop != null)
@@ -190,6 +216,7 @@ public class GameSfx : MonoBehaviour
         Steer(fry, live && friers.Count > 0 ? FryVolume : 0f, FryVolume * 4f);
         bakers.RemoveWhere(x => x == null);
         Steer(bake, live && bakers.Count > 0 ? BakeVolume : 0f, BakeVolume * 4f);
+        Steer(wind, live ? WindVolume : 0f, 0.05f);   // (a slow swell in and out)
 
         if (sizzle == null) return;
         sizzlers.RemoveWhere(x => x == null);
@@ -217,6 +244,49 @@ public class GameSfx : MonoBehaviour
     // (Kenney's "Impact Sounds", Resources/Sounds/Plate, see Graphics/Audio/CREDITS.txt), one of five at random.
     private AudioClip[] dishes;
     private const float DishVolume = 0.26f;   // its peak about the put-down sound's (it rings longer)
+
+    // Footsteps (user, 2026-11-28: "a sound on every step, wood where the customers are"): one per footfall of the chef
+    // (PlayerAnimationController), on the kitchen's tiles or the dining room's wooden floor. Recorded footsteps, CC0
+    // (OpenGameArt, Resources/Sounds/Steps, see Graphics/Audio/CREDITS.txt), picked by ear by the user (2026-11-29)
+    // after Kenney's thumps and knocks and synthesized ticks ("like hitting glass or plastic") were all turned down.
+    // Their own source: a step's pitch jitter must not bend a coin or a dish ringing on a shared voice.
+    private AudioClip[] woodSteps, tileSteps;
+    private AudioSource stepVoice;
+    private Bounds kitchenFloor;
+    private bool kitchenFloorKnown;
+    private int lastStep = -1;
+    private const float StepVolume = 1f;   // (0.45 played in the build - measured ~2x the music's level - and was still not heard, 2026-11-29)
+
+    public static void Step(Vector3 at)
+    {
+        if (instance != null) instance.PlayStep(at);
+    }
+
+    private void PlayStep(Vector3 at)
+    {
+        if (!Audio.IsMusicOn || LessonIntro.Playing || Time.timeScale <= 0f) return;
+        if (!kitchenFloorKnown)
+        {
+            // The kitchen is the tiled floor (the level's floor_kitchen pieces); everything round it is wooden.
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                if (r.name.StartsWith("floor_kitchen"))
+                {
+                    if (!kitchenFloorKnown) kitchenFloor = r.bounds; else kitchenFloor.Encapsulate(r.bounds);
+                    kitchenFloorKnown = true;
+                }
+            if (!kitchenFloorKnown) return;
+        }
+        bool tile = at.x > kitchenFloor.min.x && at.x < kitchenFloor.max.x && at.z > kitchenFloor.min.z && at.z < kitchenFloor.max.z;
+        var clips = tile ? tileSteps : woodSteps;
+        if (clips == null || clips.Length == 0) return;
+        // Never the same take twice running, and only a little pitch jitter (user, 2026-11-29: "steps one after another
+        // make a pattern that doesn't sound nice" - +-8% and repeats made a lurching, limping rhythm).
+        int take = UnityEngine.Random.Range(0, clips.Length - 1);
+        if (take >= lastStep) take++;
+        lastStep = take % clips.Length;
+        stepVoice.pitch = 1f + UnityEngine.Random.Range(-0.03f, 0.03f);
+        stepVoice.PlayOneShot(clips[lastStep], StepVolume);
+    }
 
     // Named methods: these events are static and outlive a Replay.
     private void OnEnable()

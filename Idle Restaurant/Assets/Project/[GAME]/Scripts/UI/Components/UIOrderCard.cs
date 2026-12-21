@@ -67,7 +67,9 @@ public class UIOrderCard : MonoBehaviour
                        && (UIBreakCard.Instance == null || !UIBreakCard.Instance.Showing);
         float dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
         group.alpha = Mathf.MoveTowards(group.alpha, visible ? 1f : 0f, dt / UITokens.Motion.Normal);
-        group.blocksRaycasts = visible;   // for the pointer-over; it lies on empty floor, nothing to tap under it
+        // Taps go through (the follow camera brings the kitchen under it too; the Grill House card hid the lettuce:
+        // user, 2026-12-07); the pointer-over is read off the pointer's position (UIFrostedCard).
+        group.blocksRaycasts = false;
         if (!visible) { shownKey = null; return; }
         badge.Size(BadgeSize);   // (runs its pop)
 

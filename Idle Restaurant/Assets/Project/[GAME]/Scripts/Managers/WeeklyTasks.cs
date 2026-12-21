@@ -121,6 +121,7 @@ public static class WeeklyTasks
             task.Done = Mathf.Min(task.Target, task.Done + amount);
             if (!task.Complete) continue;
             CafeProgress.AddCoins(task.Reward);
+            EventManager.OnScoreUpdate.Invoke();   // the wallet counts it in now (it used to wait for the next order)
             GoogleAnalytics.Event("weekly_task_done", "kind", task.Kind.ToString(), "week", week);
             Completed?.Invoke(task);
         }

@@ -54,6 +54,9 @@ public class NpcSpawnController : MonoBehaviour
     }
 
     // The next shift in the same scene (ShiftFlow): a new opening wave, sized for the tables owned now.
+    // Every customer of this shift has been sent in.
+    public bool SentAll => spawnedCount >= ScoreManager.Instance.CustomersPerLevel;
+
     public void ResetForNextShift()
     {
         waveSent = false;

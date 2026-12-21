@@ -239,7 +239,7 @@ public static class CafeProgress
                                      "Cafe.FirstDay", "Cafe.FirstServe", OfflineEarnings.LastSeenKey, BurgerBook.Key,
                                      "Cafe.Week", "Cafe.WeekProgress", Stations.TaughtKey(Stations.Kind.Bacon),
                                      Stations.TaughtKey(Stations.Kind.Fries), "Cafe.QueueTip", "Cafe.ChopTip", "Cafe.BinTip",
-                                     "Cafe.ShopTip", "Cafe.MochiTip" })
+                                     "Cafe.ShopTip", "Cafe.MochiTip", "Cafe.RescueTip", "Cafe.PupTip", "Cafe.ShopTipTimes", "Cafe.ShopTipLevel" })
             GamePlatform.DeleteKey(key);
         GamePlatform.Flush();
         loaded = false;

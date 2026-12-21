@@ -26,6 +26,8 @@ public class UIBreakCard : MonoBehaviour
         public bool Road;                      // the road of levels (drawn by the card itself)
         public int Double;                     // "Double" offered on this card: -1 the level's money, >0 this sum, 0 none
         public bool Book;                      // the burger book's names (drawn by the card itself)
+        public string Action;                  // a second button ("Go to shop"): it ends the set and then runs OnAction
+        public Action OnAction;
         public readonly List<Row> Rows = new();
         public readonly List<Tile> Tiles = new();
         public float TileWidth = 150f;
@@ -74,6 +76,9 @@ public class UIBreakCard : MonoBehaviour
 
     private readonly List<GameObject> made = new();
     private bool next, closeAll;
+    private Button actionButton;    // a copy of "Next" beside it, for a card's Action
+    private TMP_Text actionLabel;
+    private Action pendingAction;
     private float cardShownAt;
     private Image catcher;   // the empty space around the card, taking taps while a set may be tapped away
     private TMP_Text earnedValue;
@@ -93,7 +98,17 @@ public class UIBreakCard : MonoBehaviour
         group.blocksRaycasts = false;
         rowTemplate.SetActive(false);
         tileTemplate.SetActive(false);
-        if (nextButton != null) nextButton.onClick.AddListener(OnNext);
+        if (nextButton != null)
+        {
+            nextButton.onClick.AddListener(OnNext);
+            actionButton = Instantiate(nextButton, nextButton.transform.parent);
+            actionButton.name = "ActionBTN";
+            actionButton.transform.SetSiblingIndex(nextButton.transform.GetSiblingIndex());
+            actionButton.onClick.RemoveAllListeners();
+            actionButton.onClick.AddListener(OnAction);
+            actionLabel = actionButton.GetComponentInChildren<TMP_Text>(true);
+            actionButton.gameObject.SetActive(false);
+        }
         BuildCatcher();
     }
 
@@ -127,11 +142,18 @@ public class UIBreakCard : MonoBehaviour
         if (!catcher.raycastTarget || Time.unscaledTime - cardShownAt < 0.35f) return;
         closeAll = true;
         next = true;
+        pendingAction = null;   // tapped away, not chosen
         EventManager.OnClick.Invoke();
     }
 
     private void OnEnable() => UIRewardedBonus.Doubled += OnDoubled;
     private void OnDisable() => UIRewardedBonus.Doubled -= OnDoubled;
+
+    private void OnAction()
+    {
+        next = closeAll = true;
+        GameSfx.Play(GameSfx.Cue.PutDown);
+    }
 
     private void OnNext()
     {
@@ -199,6 +221,10 @@ public class UIBreakCard : MonoBehaviour
                 if (c.Double > 0 && bonus != null) bonus.OfferAmount(c.Double);   // shows itself if it may
                 else doubleButton.SetActive(offerDouble && c.Double < 0);
             }
+            bool hasAction = c.Action != null && actionButton != null;
+            if (actionButton != null) actionButton.gameObject.SetActive(hasAction);
+            if (hasAction && actionLabel != null) actionLabel.text = c.Action;
+            pendingAction = hasAction ? c.OnAction : null;
             string label = i == cards.Count - 1 ? LastButton : "Next";
             if (nextLabel != null) nextLabel.text = label;
             int shownSecond = -1;
@@ -213,7 +239,8 @@ public class UIBreakCard : MonoBehaviour
                 // Paused with the game (the shop or help card is open on top).
                 if (Time.timeScale > 0f) age += Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
                 bool offer = doubleButton != null && doubleButton.activeSelf;
-                if (autoNext && !offer)
+                // A card with an Action waits for a choice too.
+                if (autoNext && !offer && !hasAction)
                 {
                     int left = Mathf.CeilToInt(AutoNextSeconds - age);
                     if (left != shownSecond && nextLabel != null) { shownSecond = left; nextLabel.text = $"{label} in {Mathf.Max(left, 1)}"; }
@@ -225,6 +252,8 @@ public class UIBreakCard : MonoBehaviour
             }
             if (autoNext) GoogleAnalytics.Event("break_card", "index", i, "of", cards.Count, "card", c.Kicker, "auto", auto);
             if (doubleButton != null) doubleButton.SetActive(false);
+            if (actionButton != null) actionButton.gameObject.SetActive(false);
+            if (!closeAll) pendingAction = null;   // "Next" was pressed, not the Action
             group.blocksRaycasts = false;
             for (float t = 0f; t < UITokens.Motion.Normal; t += Mathf.Min(Time.unscaledDeltaTime, 1f / 30f))
             {
@@ -240,6 +269,9 @@ public class UIBreakCard : MonoBehaviour
         cardScale = maxAlpha = 1f;
         Showing = false;
         done?.Invoke();
+        var action = pendingAction;
+        pendingAction = null;
+        action?.Invoke();
     }
 
     private void Animate(Card c, float age)

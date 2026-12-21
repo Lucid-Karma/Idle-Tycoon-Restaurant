@@ -40,11 +40,20 @@ public class NonStackBase : PlaceableBase
         ingredient.SetPlaceable(this);
         Food = ingredient;
         currentObject = ingredient.SetFood();
+        // Taken from its crate and put down in the same frame (the chef standing within reach of both), a new food has
+        // not run Start yet and has no look: the pan saw nothing on it and never cooked (found 2026-12-04). Ask again.
+        if (currentObject == null && isActiveAndEnabled) StartCoroutine(LookOnceStarted(ingredient));
 
         var food = ingredient.gameObject.transform;
         food.SetParent(FoodSlot, true);
         food.localPosition = Vector3.zero;
         food.localRotation = Quaternion.identity;
+    }
+
+    private IEnumerator LookOnceStarted(EdibleBase food)
+    {
+        yield return null;
+        if (Food == food && currentObject == null && food != null) currentObject = food.SetFood();
     }
 
     public override void RemoveFood(EdibleBase ingredient)

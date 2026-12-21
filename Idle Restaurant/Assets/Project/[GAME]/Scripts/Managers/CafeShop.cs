@@ -15,6 +15,7 @@ public class Upgrade
     public string blurb;              // what it does, in a few words
     public int price;
     public int level = 1;             // cafe level that opens it in the shop
+    public int atLevel;               // 0: opens with its tier; else the level (as the HUD counts them) that opens it
     public UpgradeKind kind;
     public bool isHat;                // one hat at a time: owned hats can be put on and taken off
     public Sprite icon;
@@ -38,6 +39,10 @@ public class CafeShop : MonoBehaviour
     // Something was bought or a hat changed: cached lists of pans, chairs, service points... need a refresh.
     // Static and outliving a Replay: subscribe with named methods and unsubscribe in OnDisable.
     public static event Action<Upgrade> Changed;
+
+    // Something big (kitchen or dining room) was bought and has just appeared: the chef may cheer (ChefIdle).
+    public static event Action BigArrived;
+    private bool bigPending;
 
     [SerializeField] private List<Upgrade> upgrades = new();
     [SerializeField] private GameObject revealVfx;       // confetti burst where a new thing appears
@@ -86,9 +91,20 @@ public class CafeShop : MonoBehaviour
     {
         if (CafeProgress.Owns(upgrade.id))
             return upgrade.isHat && CafeProgress.Hat == upgrade.id ? State.Worn : State.Owned;
-        if (CafeProgress.Level < upgrade.level) return State.Locked;
+        if (!Unlocked(upgrade)) return State.Locked;
         return CafeProgress.Coins >= upgrade.price ? State.Buyable : State.TooExpensive;
     }
+
+    // An `atLevel` item opens at that level, inside its tier (Mochi at level 3: user, 2026-12-03); a cafe already past
+    // its tier (a later level, or an older save's tier) has it open.
+    public static bool Unlocked(Upgrade upgrade) => upgrade.atLevel > 0
+        ? CafeProgress.LevelNumber >= upgrade.atLevel || CafeProgress.Level > upgrade.level
+        : CafeProgress.Level >= upgrade.level;
+
+    // The level it opens at, as the HUD counts levels (the shop's "Lv 6").
+    public static int OpensAt(Upgrade upgrade) => upgrade.atLevel > 0
+        ? upgrade.atLevel
+        : CafeProgress.TierLevels[Mathf.Clamp(upgrade.level, 1, CafeProgress.TierLevels.Length) - 1];
 
     // Unlocked, not owned and affordable right now (the shop button shows a dot while there is one).
     public bool AnythingToBuy()
@@ -104,7 +120,7 @@ public class CafeShop : MonoBehaviour
 
         CafeProgress.AddOwned(upgrade.id);
         if (upgrade.isHat) WearOnly(upgrade.id);
-        else Apply(upgrade, true);
+        else { Apply(upgrade, true); bigPending |= (upgrade.kind == UpgradeKind.Kitchen || upgrade.kind == UpgradeKind.Dining) && upgrade.tipJar == 0; }   // (a jar is no big thing)
 
         Changed?.Invoke(upgrade);
         EventManager.OnScoreUpdate.Invoke();
@@ -174,6 +190,7 @@ public class CafeShop : MonoBehaviour
         if (pendingReveal.Count == 0) return;
         var batch = new List<GameObject>(pendingReveal);
         pendingReveal.Clear();
+        if (bigPending) { bigPending = false; BigArrived?.Invoke(); }
         StartCoroutine(Reveal(batch));
     }
 

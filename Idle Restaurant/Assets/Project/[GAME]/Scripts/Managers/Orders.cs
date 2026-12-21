@@ -88,6 +88,12 @@ public static class Orders
 
     // What a customer sitting down asks for. The newest recipes come up more often, so a new one is seen soon;
     // the first lesson always asks for its own short order (Tutorial.LessonOrder: a bun and a patty).
+    // How much longer than a cheeseburger an order takes to make: its customer waits that much longer (user data,
+    // 2026-11-10: walkouts per shift climbed from 0.3 to 3.7 by the 7th shift while a 6-layer Tower got the same
+    // 100-130 s as a 3-layer Cheeseburger). Every layer past three +15%, fries on the side +15%.
+    public static float WorkScale(Recipe order, bool fries) =>
+        1f + 0.15f * Mathf.Max(0, (order != null ? order.Count : 3) - 3) + (fries ? 0.15f : 0f);
+
     public static Recipe Pick()
     {
         if (Tutorial.Running) return Tutorial.LessonOrder();

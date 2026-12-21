@@ -43,6 +43,8 @@ public class CafeChatter : MonoBehaviour
         if (who == null) return;
         var own = KindLine(who.Kind);
         string line = own != null && Random.value < 0.4f ? own : Anyone[Random.Range(0, Anyone.Length)];
+        var weather = CafeWeather.ChatLine();   // the rain, the snow, the late hour (CafeWeather)
+        if (weather != null && Random.value < 0.35f) line = weather;
         // Only when he wears one (it was said before the player could buy any).
         if (!string.IsNullOrEmpty(CafeProgress.Hat) && Random.value < 0.15f) line = "Nice hat, chef!";
         who.OnNpcSays.Invoke(line, Mood.Amused);

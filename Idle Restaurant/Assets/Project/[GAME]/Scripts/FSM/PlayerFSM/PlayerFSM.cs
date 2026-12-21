@@ -1316,13 +1316,15 @@ public class PlayerFSM : MonoBehaviour
         if (on != null)
         {
             float giveUp = Time.time + 40f;
-            while (busyAt == station && station.Food == on && StillPreparing(on) && Time.time < giveUp && !SomethingElseToDo)
+            while (busyAt == station && station.Food == on && StillPreparing(on) && Time.time < giveUp && !SomethingElseToDo && ReadyServe() < 0)
             {
                 RotateToSelectable();
                 yield return null;
             }
             if (busyAt != station) yield break;   // called off: another tap, steering
-            if (station.Food == on && StillPreparing(on) && SomethingElseToDo) { ComeBackTo(station); movedOn = true; }
+            int serve = station.Food == on && StillPreparing(on) ? ReadyServe() : -1;
+            if (serve >= 0) { ServeFirst(serve, station); movedOn = true; }
+            else if (station.Food == on && StillPreparing(on) && SomethingElseToDo) { ComeBackTo(station); movedOn = true; }
             if (station.Food == on && !StillPreparing(on) && CanTakeMore && !on.untouchable)
             {
                 on.isLastPiece = true;
@@ -1340,8 +1342,10 @@ public class PlayerFSM : MonoBehaviour
             if (Carried.Contains(raw)) { Restack(); break; }
             if (station is not ChoppingBoard) break;
             float giveUp = Time.time + 10f;
-            while (busyAt == station && station.Food == raw && StillPreparing(raw) && Time.time < giveUp && !SomethingElseToDo) yield return null;
+            while (busyAt == station && station.Food == raw && StillPreparing(raw) && Time.time < giveUp && !SomethingElseToDo && ReadyServe() < 0) yield return null;
             if (busyAt != station) yield break;
+            int serveNow = station.Food == raw && StillPreparing(raw) ? ReadyServe() : -1;
+            if (serveNow >= 0) { ServeFirst(serveNow, station); movedOn = true; break; }
             if (station.Food == raw && StillPreparing(raw) && SomethingElseToDo) { ComeBackTo(station); movedOn = true; break; }
             if (station.Food != raw || StillPreparing(raw)) break;
             raw.isLastPiece = true;
@@ -1369,6 +1373,35 @@ public class PlayerFSM : MonoBehaviour
             }
             return false;
         }
+    }
+
+    // A customer further down his line whose whole order is already in his hands: served before he waits on (user,
+    // 2026-11-17: holding a finished burger he stood at the oven waiting for the next burger's bun, its customer's tap
+    // queued behind the oven's). -1 if none.
+    private int ReadyServe()
+    {
+        if (Carried.Count == 0) return -1;
+        var names = Carried.Where(f => f != null && f is not Fries && f is not Hamburger).Select(f => f.Name).ToList();
+        for (int i = 0; i < queue.Count; i++)
+        {
+            var npc = queue[i].Customer;
+            if (npc == null || !Orders.Waiting(npc)) continue;
+            bool covered = HeldFood is Hamburger burger ? burger.ForCustomer == npc
+                : names.Count >= 2 && npc.Ordered != null && Orders.Missing(npc.Ordered, names).Count == 0;
+            if (covered) return i;
+        }
+        return -1;
+    }
+
+    // That customer's tap goes first, and the station he leaves right after it, so he comes back for what is cooking.
+    private void ServeFirst(int index, NonStackBase station)
+    {
+        var tap = queue[index];
+        queue.RemoveAt(index);
+        queue.Insert(0, tap);
+        var col = station.GetComponentInChildren<Collider>(true);
+        if (col != null && queue.Count < MaxQueued) queue.Insert(1, new QueuedTap { Thing = col, Point = col.bounds.center });
+        EventManager.OnClick.Invoke();
     }
 
     private bool Gathers(QueuedTap t)

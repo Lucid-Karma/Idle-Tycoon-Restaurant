@@ -7,6 +7,9 @@ using UnityEngine.UI;
 // no longer be met (someone left hungry). The stars are made here (the break card's star sprite).
 // Hidden during the first lesson (one thing at a time) and between days (the break card shows how it went).
 // Built by Tools/Chibi Cafe/15 (CafeDaysBuilder).
+// Noticed (user, 2026-12-04: "the goals don't catch the eye, I mostly don't read them"): a new goal pops in and the
+// card swings like a hanging sign; it hops a little on each step of progress and big when met; and while it waits
+// with no progress it swings again now and then (NudgeEvery), so it is seen without ever moving all the time.
 [RequireComponent(typeof(CanvasGroup))]
 public class UIDayGoal : MonoBehaviour
 {
@@ -22,6 +25,8 @@ public class UIDayGoal : MonoBehaviour
     private Image[] starMarks;
     private int shownStars = -1;
     private float starPunch;
+    private float cardPunch, swing = 1f, swingAmount, lastNews;
+    private const float NudgeEvery = 20f, SwingSeconds = 0.9f;
 
     private void Awake()
     {
@@ -43,6 +48,7 @@ public class UIDayGoal : MonoBehaviour
             shownGoal = goalText;
             label.text = DayGoals.Label(days.Day);
             goal.text = goalText;
+            News(1.6f, 6f);
         }
 
         float progress;
@@ -61,7 +67,7 @@ public class UIDayGoal : MonoBehaviour
         }
         if (countText != shownCount)
         {
-            if (shownCount != null) punch = 1f;
+            if (shownCount != null) { punch = 1f; News(0.6f, 0f); }
             shownCount = countText;
             count.text = countText;
         }
@@ -72,7 +78,7 @@ public class UIDayGoal : MonoBehaviour
                   : days.Lost ? 2 : 0;
         if (state != shownState)
         {
-            if (state == 1 && shownState == 0) punch = 1.6f;
+            if (state == 1 && shownState == 0) { punch = 1.6f; News(1.6f, 5f); }
             shownState = state;
             // Met: the card says so in words too, in teal.
             label.text = state == 1 ? "GOAL DONE!" : DayGoals.Label(days.Day);
@@ -88,6 +94,32 @@ public class UIDayGoal : MonoBehaviour
         float s = 1f + (UITokens.Motion.PunchScale - 1f) * 0.5f * Mathf.Sin(Mathf.Clamp01(punch) * Mathf.PI);
         count.rectTransform.localScale = new Vector3(s, s, 1f);
         Stars(days, dt);
+        Card(state, dt);
+    }
+
+    // Something happened on the card: a hop (`size`, 1 = a full punch) and, if `degrees`, a swing.
+    private void News(float size, float degrees)
+    {
+        cardPunch = Mathf.Max(cardPunch, size);
+        if (degrees > 0f) { swing = 0f; swingAmount = degrees; }
+        lastNews = Time.unscaledTime;
+    }
+
+    // The whole card: hops scale it from its corner, swings turn it a few degrees and back, damped.
+    private void Card(int state, float dt)
+    {
+        // Waiting with nothing new: a small swing now and then (not once the goal is met or lost).
+        if (state == 0 && Time.unscaledTime - lastNews > NudgeEvery) News(0f, 3f);
+        cardPunch = Mathf.MoveTowards(cardPunch, 0f, dt / UITokens.Motion.Slow);
+        float hop = 1f + (UITokens.Motion.PunchScale - 1f) * 0.45f * Mathf.Sin(Mathf.Clamp01(cardPunch) * Mathf.PI) * Mathf.Min(1f, cardPunch + 0.4f);
+        float angle = 0f;
+        if (swing < 1f)
+        {
+            swing = Mathf.MoveTowards(swing, 1f, dt / SwingSeconds);
+            angle = swingAmount * Mathf.Sin(swing * Mathf.PI * 4f) * (1f - swing);
+        }
+        transform.localScale = new Vector3(hop, hop, 1f);
+        transform.localRotation = Quaternion.Euler(0f, 0f, angle);
     }
 
     // Three small stars beside "LEVEL 5": filled (deep yellow) as they are earned, a pop when one lights up.

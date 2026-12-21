@@ -23,8 +23,12 @@ public class EarningTextController : MonoBehaviour
         EventManager.OnScoreUpdate.AddListener(UpdateEarningText);
         EventManager.OnLevelFinish.AddListener(UpdateLevelEarningText);
         // Labels inside panels that open later (e.g. the shop wallet) must show the current value.
+        if (!shiftOnly && gain == null && transform.parent != null && transform.parent.Find("Coin") != null)
+            gain = UIWalletGain.On(transform.parent, EarningText);
         if (ScoreManager.Instance != null) UpdateEarningText();
     }
+
+    private UIWalletGain gain;
 
     private void OnDisable()
     {
@@ -52,6 +56,7 @@ public class EarningTextController : MonoBehaviour
             return;
         }
         if (value == target) return;
+        if (gain != null) gain.Gain(value - target);
         countFrom = shown;
         target = value;
         countAt = Time.unscaledTime;

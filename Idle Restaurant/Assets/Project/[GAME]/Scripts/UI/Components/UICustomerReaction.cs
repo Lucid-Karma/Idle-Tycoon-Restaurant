@@ -33,6 +33,11 @@ public class UICustomerReaction : MonoBehaviour
     public static readonly List<UICustomerReaction> Speaking = new();
     public NpcFsm Npc => npc;
     public RectTransform Surface => surface;
+    // What they are saying, for the badge at the screen's edge when they are out of the picture (UIOrderTags).
+    public string Line => line.text;
+    public Sprite FaceSprite => face.sprite;
+    public Color FaceTint => face.color;
+    public float Alpha => bubbleGroup != null ? bubbleGroup.alpha : 1f;
 
     private void Awake()
     {

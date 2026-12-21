@@ -8,6 +8,7 @@ public abstract class HeatStation : CookingBase
     [SerializeField] private ParticleSystem bubbles;   // while it cooks: the fryer's oil bubbling, the griddle's steam
 
     private CookedBase food;
+    protected override float StageLength => food != null ? food.StageSeconds : 0f;
 
     // What it cooks.
     public abstract bool Takes(EdibleBase food);

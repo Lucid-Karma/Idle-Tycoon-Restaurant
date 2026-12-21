@@ -84,7 +84,9 @@ public class UIChefLaugh : MonoBehaviour
 
     private void OnSplatted(Vector3 at, FoodFight.Hit hit) => Play(Face.Laugh, Tutorial.Opening);
 
-    private void OnWalkout() => Play(Face.Smirk);
+    // Not for a customer leaving with a tomato on its way to the chef (FoodFight.Thrower): he laughs when it lands
+    // (OnSplatted) - smirking first, he mocked the player before anything had happened (user, 2026-12-04).
+    private void OnWalkout() { if (FoodFight.Thrower == null) Play(Face.Smirk); }
 
     private bool firstBurger = true;
     private void OnRated(NpcFsm npc, OrderResult order)
@@ -104,8 +106,13 @@ public class UIChefLaugh : MonoBehaviour
         if (q.Count >= 3) { q.Clear(); instance.Play(Face.Dizzy); }
     }
 
+    // Off for now (user, 2026-12-07: "remove the chef's big face reactions for now, maybe we put them back later"):
+    // true brings them all back as they were.
+    private const bool Enabled = false;
+
     private void Play(Face face, bool always = false)
     {
+        if (!Enabled) return;
         if (reacting || (!always && Time.unscaledTime - lastReaction < Gap)) return;
         StartCoroutine(Reaction(face));
     }

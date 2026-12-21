@@ -159,6 +159,15 @@ someone leaves (`NpcSpawnController`, serialized in the scene). 3 customers in a
 at the start (7 seats); each bought table adds one to both (`ScoreManager.CustomersPerLevel`,
 `CafeShop.ExtraCustomers`).
 
+**Patience follows the work (2026-11-10).** GA showed walkouts per shift rising 0.3 -> 3.7 by the 7th shift while
+patience stayed 100-130 s for every order. At sit-down (`NpcFsm.Order`) it is multiplied by `Orders.WorkScale`
+(+15% per layer past three, +15% with fries), `Customers.LearningGrace` (1.2 at levels 1-2, fading to 1.0 at
+level 6) and `NpcFsm.QueueGrace` (+20% per customer already waiting, max 3: a new player makes one burger at a time).
+Measured with a temporary slow-player bot (one tap at a time, 1.5-3 s between taps, following
+`Tutorial.WorkOutStack`, 3x time, levels 1-8 from a fresh post-lesson save): walkouts 11 -> 4, level 1-5 average
+3.2-4.5 stars; a fast bot (0.6 s) had ~1 walkout per level from level 6 before and almost none after. Single runs
+vary by about +-2 walkouts: compare like with like.
+
 ### Where things live
 
 - Rules: `Scripts/Objects/Food/BurgerReview.cs`, `Scripts/Managers/ScoreManager.cs` (`RateOrder`,
@@ -338,8 +347,17 @@ built on, and they are the darkest things in the room, which the chef has to bea
 Asked, after "what do loved simple tycoon games have that this doesn't?": staff, a visibly growing venue,
 and a proper onboarding. Built in that order:
 
+- **Biscuit the Pup** (`Rescuer.cs`, `WarmSlot.cs`, built by step 9c in `CafeRescuerBuilder`; user, 2026-12-04):
+  STAFF, $150, level 6. Stands on two feet like Mochi (floppy ears swing as he hops). When food that is done on a
+  pan, the oven, the griddle or the fryer is past 55% of the way to burning (`CookingBase.BurnLevel`), he runs over,
+  takes it off and puts it on his **warming table** (the kitchen's small table with one glowing orange KayKit
+  plate a size up, one thing at a time, at the kitchen's front edge): it steams, never burns, and waits for the chef
+  to tap it. It is not a `Plate`, so Mochi never serves from it (user: "a special plate of its own that can be told
+  apart"). Burnt food on a station he takes when his plate is taken, or half the time otherwise: he throws it at a
+  customer throwing at the chef (`FoodFight.Thrower`) or a thrower about to run out of patience (`PupThrows`: a splat
+  and a line, nothing else), else eats it ("Nom!") or bins it. He never serves or touches the island's plates.
 - **Mochi the waiter cat** (`Waiter.cs`, built by step 9 in `CafeStaffBuilder`): bought from the shop
-  (STAFF, $140, level 4). He takes finished burgers off a plate and puts them on a waiting customer's
+  (STAFF, $70, level 3 - `Upgrade.atLevel`, with a card that takes the player to the shop; was $140, level 6). He takes finished burgers off a plate and puts them on a waiting customer's
   table spot - the same `ServiceBase.UseFood` the chef uses, so scoring, tips and reactions are untouched.
   He is **built in code out of low-poly balls and cones**, three submeshes (fur / ink / pink) so the whole
   cat is one renderer, and he has **no rig at all**: he hops, which is cheaper than a walk cycle and
@@ -1357,6 +1375,12 @@ goes in; tap the board and he chops the veg he carries". So:
   pointing at the HUD button (`ShopTip`, `Cafe.ShopTip`, once), bacon and fries at their stations' first orders,
   tapping ahead on a long walk (`QueueTip`). A tip left half done comes back next time. New keys are in
   `CafeProgress.ResetAll` and the scratchpad restore/fresh/level scripts.
+- **The onboarding rule for the whole game** (user, 2026-12-20): guide the player where something matters, never force
+  it - every tip can be ignored, nothing waits on it - and while it is not learnt and ignoring it holds them back, show
+  it again (with a cap). So: the shop tip comes back until the shop is opened once (3 times, 2 levels apart:
+  `Cafe.ShopTipTimes/Level`); Biscuit has `PupTip` (2 burns in a shift, not owned: "Burning food? Biscuit helps!" on the
+  shop button, once a shift, 3 in all, `Cafe.PupTip`) and `RescueTip` (his first save: "Biscuit saved it! Take it." on
+  the warm plate, until taken once, `Cafe.RescueTip`). Any new feature gets the same treatment.
 - **Every tap answers** (user: "I want feedback for every interaction - the ingredient you tap grows and shrinks or
   hops; someone who ignores the rules and just pokes at random things should still enjoy it"): `TapFeedback.On`, first
   thing in `PlayerFSM.HandleScreenTap`, whatever the tap then does: a soft ring where the finger lands

@@ -45,11 +45,13 @@ public class UICookingBubble : MonoBehaviour
         else
         {
             float left = 1f - (progress - doneAt) / (1f - doneAt);
-            ring.fillAmount = left;
+            // Nothing burns in the lesson: no countdown over its ready bun and patty, just the check (user, 2026-12-07:
+            // "no counters when we first enter the onboarding").
+            ring.fillAmount = Tutorial.Running ? 0f : left;
             ring.color = UITokens.UrgencyColor(left);
             icon.sprite = readyIcon;
             icon.color = UITokens.Colors.DarkTeal;
-            if (left < 0.25f) pulse = 1f + 0.06f * (0.5f + 0.5f * Mathf.Sin(Time.time * Mathf.PI * 2.6f));
+            if (left < 0.25f && !Tutorial.Running) pulse = 1f + 0.06f * (0.5f + 0.5f * Mathf.Sin(Time.time * Mathf.PI * 2.6f));
         }
 
         UITokens.Spring(ref pop, ref popVelocity, 1f, Mathf.Min(Time.deltaTime, 1f / 30f));

@@ -252,7 +252,7 @@ public class Tutorial : MonoBehaviour
     //   the shop  - the first time something in it can be bought (ShopTip);
     //   bacon, fries - their stations' first orders (BaconTip, FriesTip); tapping ahead - a long walk (QueueTip).
     // Each is two or three words on Mochi's card with the light and the hand on what to tap, and nothing frozen. One
-    // left half done comes back the next time (except the shop's, said once).
+    // left half done comes back the next time; the shop's until it has been opened once (up to three times).
     private static readonly Beat ChopTip = new()
     {
         Name = "chop_tip", Line = "<b>Chop</b> it!",
@@ -294,6 +294,27 @@ public class Tutorial : MonoBehaviour
         Done = t => t.chef.Queued.Count >= 2 || Time.time - t.stepStarted > 6f,
     };
 
+    // Biscuit (Rescuer), taught where he matters (user, 2026-12-20: "what buying the dog does isn't clear - nothing
+    // teaches it; guide the player as needed, never force, show it again if ignoring it holds them back"):
+    //   before he is bought - a shift that burns two things: "Burning food? Biscuit helps!" on the shop button, at most
+    //     once a shift and three times in all (PupTip);
+    //   once he is in the cafe - the first time he saves something: "Biscuit saved it!" on his warm plate, until the chef
+    //     takes something from it once (RescueTip; walked away from, it comes back the next time he saves something).
+    private static readonly Beat RescueTip = new()
+    {
+        Name = "rescue_tip", Line = "<b>Biscuit</b> saved it! Take it.",
+        Point = t => t.WarmFood(),
+        Done = t => t.WarmFood() == null,
+        SkipAfter = 12f,
+    };
+
+    private static readonly Beat PupTip = new()
+    {
+        Name = "pup_tip", Line = "Burning food? <b>Biscuit</b> helps!",
+        Point = t => t.ShopButton(),
+        Done = t => ShopOpen() || Time.time - t.stepStarted > 7f,
+    };
+
     private Beat Current => tip ? tipBeat : Beats[step];
 
     private void Awake()
@@ -325,7 +346,13 @@ public class Tutorial : MonoBehaviour
         EventManager.OnOrderRated.AddListener(OnRated);
         FoodFight.OnSnackAccepted.AddListener(OnSnack);
         NpcFsm.FriesServed += OnFriesServed;
+        GameSfx.Played += OnCue;
     }
+
+    // Things burnt this shift (the pup's tip counts them).
+    private int burntThisShift;
+    private bool pupTipThisShift;
+    private void OnCue(GameSfx.Cue cue) { if (cue == GameSfx.Cue.Burnt) burntThisShift++; }
 
     private void OnDisable()
     {
@@ -334,6 +361,7 @@ public class Tutorial : MonoBehaviour
         EventManager.OnOrderRated.RemoveListener(OnRated);
         FoodFight.OnSnackAccepted.RemoveListener(OnSnack);
         NpcFsm.FriesServed -= OnFriesServed;
+        GameSfx.Played -= OnCue;
         Stop();
     }
 
@@ -342,6 +370,8 @@ public class Tutorial : MonoBehaviour
     private void OnFriesServed(NpcFsm npc) => friesTossed = true;
     private void OnShiftStart()
     {
+        burntThisShift = 0;
+        pupTipThisShift = false;
         if (!CafeProgress.Taught) Begin();
     }
 
@@ -525,12 +555,13 @@ public class Tutorial : MonoBehaviour
         if (tip)
         {
             if (tipBeat == SnackTip) GoogleAnalytics.Event("snack_tip", "outcome", snacked ? "tossed" : "timeout");
-            else if (tipBeat == ChopTip || tipBeat == BinTip || tipBeat == MochiTip)
+            else if (tipBeat == ChopTip || tipBeat == BinTip || tipBeat == MochiTip || tipBeat == RescueTip)
             {
                 // Done: never again. Walked away from: again the next time it matters.
                 bool done = tipBeat == ChopTip ? SlicedOnAPlate() : tipBeat == BinTip ? BinStep().Target == null
+                          : tipBeat == RescueTip ? WarmFood() == null
                           : Any<Plate>(p => p.FinishedBurger != null);
-                if (done) { Learnt(tipBeat == ChopTip ? ChopKey : tipBeat == BinTip ? BinKey : MochiKey); Celebrate(); }
+                if (done) { Learnt(tipBeat == ChopTip ? ChopKey : tipBeat == BinTip ? BinKey : tipBeat == RescueTip ? RescueKey : MochiKey); Celebrate(); }
                 GoogleAnalytics.Event("tip", "name", tipBeat.Name, "outcome", done ? "done" : "left");
             }
             else if (tipBeat == BaconTip || tipBeat == FriesTip)
@@ -556,6 +587,8 @@ public class Tutorial : MonoBehaviour
     private void Update()
     {
         LockHud(Running);
+        // The shop opened (by the tip or by themselves): learnt, never said again.
+        if (Time.frameCount % 15 == 0 && GamePlatform.GetInt(ShopKey, 0) != 1 && ShopOpen()) Learnt(ShopKey);
         // Tapping ahead by themselves (two or more waiting taps, outside the lesson): the tip has done its job.
         if (!Running && chef != null && chef.Queued.Count >= 2 && GamePlatform.GetInt(QueueTipKey, 0) < QueueTipLearnt)
         {
@@ -571,8 +604,10 @@ public class Tutorial : MonoBehaviour
             else if (look && TipDue(ChopKey, ChopDue)) BeginTip(ChopTip);
             else if (look && TipDue(BinKey, BinDue)) BeginTip(BinTip);
             else if (look && TipDue(MochiKey, MochiDue)) BeginTip(MochiTip);
+            else if (look && TipDue(RescueKey, RescueDue)) BeginTip(RescueTip);
+            else if (look && PupTipDue()) { pupTipThisShift = true; GamePlatform.SetInt(PupKey, GamePlatform.GetInt(PupKey, 0) + 1); GamePlatform.Flush(); BeginTip(PupTip); }
             else if (SnackTipDue()) BeginSnackTip();
-            else if (look && TipDue(ShopKey, ShopDue)) { Learnt(ShopKey); BeginTip(ShopTip); }
+            else if (look && TipDue(ShopKey, ShopTipDue)) { ShopTipShown(); BeginTip(ShopTip); }
             else if (QueueTipDue()) BeginQueueTip();
             return;
         }
@@ -943,6 +978,25 @@ public class Tutorial : MonoBehaviour
     // --- the board, the bin, the shop (each the first time it matters) ---------------------------
 
     private const string ChopKey = "Cafe.ChopTip", BinKey = "Cafe.BinTip", ShopKey = "Cafe.ShopTip", MochiKey = "Cafe.MochiTip";
+    private const string RescueKey = "Cafe.RescueTip", PupKey = "Cafe.PupTip";
+    private const int PupTipTimes = 3;
+
+    // What Biscuit put on his warm plate (null: nothing there).
+    private Component WarmFood() => WarmSlot.All.Where(w => w != null && w.isActiveAndEnabled && w.Food != null).Select(w => (Component)w.Food).FirstOrDefault();
+
+    // He has saved something and the chef has room to take it.
+    private bool RescueDue() => WarmFood() != null && chef.CanTakeMore;
+
+    // Not bought, on sale (his level reached), two things burnt this shift, not said yet this shift nor three times in
+    // all - and a calm moment, as for the shop's own tip.
+    private bool PupTipDue()
+    {
+        if (!CafeProgress.Taught || Time.timeScale == 0f || pupTipThisShift || burntThisShift < 2) return false;
+        if (GamePlatform.GetInt(PupKey, 0) >= PupTipTimes || CafeProgress.Owns("rescuer") || CafeShop.Instance == null) return false;
+        var pup = CafeShop.Instance.Upgrades.FirstOrDefault(u => u.id == "rescuer");
+        if (pup == null || CafeShop.Instance.StateOf(pup) == CafeShop.State.Locked) return false;
+        return ShopButton() != null && !(UIBreakCard.Instance != null && UIBreakCard.Instance.Showing) && chef.HeldFood == null;
+    }
 
     // Mochi is in the cafe, he is free, and the chef has a burger in his hands.
     private bool MochiDue() => chef.CarriesBurger && Waiter.Free && FreePlate() != null;
@@ -1028,6 +1082,20 @@ public class Tutorial : MonoBehaviour
     // (nobody waiting for an order, nothing in his hands): straight after the lesson it piled one more thing on.
     // Not as the game opens (user, 2026-11-05: the shop's pictures may not be there yet) nor over the level's end cards.
     private const float ShopTipNotBefore = 45f;
+    // Like every tip, said again while it is not learnt (user, 2026-12-20): until the shop has been opened once, up to three
+    // times, two levels apart at least. Opened by themselves, it is learnt (Update).
+    private const string ShopTimesKey = "Cafe.ShopTipTimes", ShopLevelKey = "Cafe.ShopTipLevel";
+    private bool ShopTipDue() => GamePlatform.GetInt(ShopTimesKey, 0) < 3
+        && (GamePlatform.GetInt(ShopTimesKey, 0) == 0 || CafeProgress.LevelNumber - GamePlatform.GetInt(ShopLevelKey, 0) >= 2)
+        && ShopDue();
+
+    private static void ShopTipShown()
+    {
+        GamePlatform.SetInt(ShopTimesKey, GamePlatform.GetInt(ShopTimesKey, 0) + 1);
+        GamePlatform.SetInt(ShopLevelKey, CafeProgress.LevelNumber);
+        GamePlatform.Flush();
+    }
+
     private bool ShopDue() => CafeProgress.LevelNumber >= 2 && Time.timeSinceLevelLoad > ShopTipNotBefore && ShopIcons.Ready
                               && !(UIBreakCard.Instance != null && UIBreakCard.Instance.Showing)
                               && CafeShop.Instance != null && CafeShop.Instance.AnythingToBuy()
